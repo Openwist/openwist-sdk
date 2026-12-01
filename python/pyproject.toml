@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openwist"
+version = "0.1.0"
+description = "One client for the Exa API, Openwist's open-weight models, datasets and developer tools."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Openwist" }]
+keywords = ["openwist", "exa", "llm", "sdk", "open-weight", "datasets"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+hub = ["huggingface_hub>=0.23"]
+data = ["datasets>=2.19"]
+tools = ["owist-modelfile-lint", "owistscribe", "nia-safety"]
+all = ["huggingface_hub>=0.23", "datasets>=2.19", "owist-modelfile-lint", "owistscribe", "nia-safety"]
+
+[project.urls]
+Homepage = "https://platform.openwist.com/tools/sdk"
+Documentation = "https://platform.openwist.com/docs"
+Source = "https://github.com/Openwist/openwist-sdk"
+
+[project.scripts]
+openwist = "openwist.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+openwist = ["catalog.json", "py.typed"]

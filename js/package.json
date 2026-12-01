@@ -1,0 +1,17 @@
+{
+  "name": "@openwist/sdk",
+  "version": "0.1.0",
+  "description": "One client for the Exa API, Openwist's open-weight models and datasets.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
+  "files": ["src", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "repository": { "type": "git", "url": "git+https://github.com/Openwist/openwist-sdk.git" },
+  "homepage": "https://platform.openwist.com/tools/sdk",
+  "keywords": ["openwist", "exa", "llm", "sdk", "open-weight"],
+  "scripts": { "test": "node --test test/sdk.test.js" }
+}
