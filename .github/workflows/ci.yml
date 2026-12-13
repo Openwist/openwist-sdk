@@ -1,20 +1,114 @@
-name: ci
-on: [push, pull_request]
-permissions: { contents: read }
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
+    name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
-    strategy: { matrix: { python: ["3.9", "3.11", "3.13"] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
-        with: { python-version: "${{ matrix.python }}" }
-      - run: python -m unittest discover -s python/tests
-  js:
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r python/requirements-test.txt
+      - name: SDK tests
+        working-directory: python
+        run: python -m pytest -q
+      - name: Gateway tests
+        working-directory: gateway
+        run: python -m pytest -q
+
+  javascript:
+    name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
-    strategy: { matrix: { node: [18, 20, 22] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["18", "20", "22", "24"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
-        with: { node-version: "${{ matrix.node }}" }
-      - run: cd js && npm test
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Tests
+        working-directory: js
+        run: npm test
+
+  types:
+    name: TypeScript types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the TypeScript compiler
+        run: npm install --global --ignore-scripts typescript@5.6.3
+      - name: Compile against the packed package
+        working-directory: js
+        run: ./scripts/check-types.sh
+
+  bun:
+    name: Bun
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Tests
+        working-directory: js
+        run: bun test test/core.test.js test/features.test.js test/workflow.test.js test/cli.test.js test/legacy.test.js
+
+  package:
+    name: Build and install the packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the Python package and install the wheel in a clean environment
+        run: |
+          python -m pip install build twine
+          python -m build python
+          python -m twine check python/dist/*
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install python/dist/*.whl
+          "$RUNNER_TEMP/venv/bin/python" -c "import openwist; print('openwist', openwist.__version__)"
+          "$RUNNER_TEMP/venv/bin/openwist" --version
+      - name: Pack the npm package and install the tarball in a clean project
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/proj"
+          (cd js && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          cd "$RUNNER_TEMP/proj"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$RUNNER_TEMP"/pack/*.tgz
+          node --input-type=module -e "import('@openwist/sdk').then(m => console.log('sdk exports', Object.keys(m).length))"
+          npx --no-install openwist --version

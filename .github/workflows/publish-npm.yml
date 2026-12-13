@@ -1,0 +1,66 @@
+# Publishes @openwist/sdk to npm with a short-lived identity from GitHub (trusted publishing).
+# There is no npm token anywhere, and provenance is attached automatically.
+# Start it by pushing a tag like js-v0.2.0 from main. The publish job waits for approval
+# in the "npm" environment.
+name: Publish to npm
+
+on:
+  push:
+    tags: ["js-v*"]
+
+permissions: {}
+
+jobs:
+  build:
+    name: Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tagged commit must be on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: The tag must match the version in the source
+        env:
+          TAG: ${{ github.ref_name }}
+        run: ./scripts/verify-release.sh js "$TAG"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tests
+        working-directory: js
+        run: npm test
+      - name: The package contents
+        working-directory: js
+        run: npm pack --dry-run
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@openwist/sdk
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: Trusted publishing needs npm 11.5.1 or newer
+        run: |
+          npm install --global "npm@^11.5.1"
+          npm --version
+      - name: Publish
+        working-directory: js
+        run: npm publish --provenance --access public

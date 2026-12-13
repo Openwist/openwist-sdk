@@ -1,41 +1,50 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "openwist"
-version = "0.1.0"
-description = "One client for the Exa API, Openwist's open-weight models, datasets and developer tools."
+dynamic = ["version"]
+description = "The Openwist SDK: the Exa API (chat, images, voice, web search), open-weight models, datasets and tools, with a CLI and automation."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
-authors = [{ name = "Openwist" }]
-keywords = ["openwist", "exa", "llm", "sdk", "open-weight", "datasets"]
+authors = [{ name = "Openwist Limited", email = "support@openwist.com" }]
+keywords = ["openwist", "exa", "llm", "sdk", "cli", "speech", "image-generation", "web-search", "automation"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Typing :: Typed",
 ]
 dependencies = []
 
 [project.optional-dependencies]
-hub = ["huggingface_hub>=0.23"]
-data = ["datasets>=2.19"]
+hub = ["huggingface_hub>=0.24"]
+data = ["datasets>=2.20"]
 tools = ["owist-modelfile-lint", "owistscribe", "nia-safety"]
-all = ["huggingface_hub>=0.23", "datasets>=2.19", "owist-modelfile-lint", "owistscribe", "nia-safety"]
+all = ["huggingface_hub>=0.24", "datasets>=2.20", "owist-modelfile-lint", "owistscribe", "nia-safety"]
+
+[project.scripts]
+openwist = "openwist.cli:run"
 
 [project.urls]
 Homepage = "https://platform.openwist.com/tools/sdk"
-Documentation = "https://platform.openwist.com/docs"
 Source = "https://github.com/Openwist/openwist-sdk"
+Documentation = "https://platform.openwist.com/docs/api"
+Issues = "https://github.com/Openwist/openwist-sdk/issues"
 
-[project.scripts]
-openwist = "openwist.cli:main"
+[tool.setuptools.dynamic]
+version = { attr = "openwist.version.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-openwist = ["catalog.json", "py.typed"]
+openwist = ["_catalog.json", "py.typed"]

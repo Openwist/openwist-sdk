@@ -1,6 +1,9 @@
+// The 0.1.0 test suite, kept to protect what 0.1.0 users rely on. Changed on purpose in 0.2.0: the catalogue has two more models,
+// and the refused-connection test uses a free port (a request is retried only if none was sent).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { freePort } from './helpers.js';
 import { Openwist, AuthenticationError, InsufficientCreditError, RateLimitError, ServerError, BadRequestError, APIConnectionError, PermissionDeniedError } from '../src/index.js';
 
 const S = { script: [], seen: [] };
@@ -64,7 +67,7 @@ test('models.list reads the API', async () => {
   assert.deepEqual((await mk().models.list()).map(m => m.id), ['exa-swift']);
 });
 test('connection failures are retried then raised', async () => {
-  reset(); const ow = new Openwist({ apiKey: 'exa_sk_test12345', baseUrl: 'http://127.0.0.1:1/v1', maxRetries: 1, sleep: async ms => { sleeps.push(ms); } });
+  reset(); const ow = new Openwist({ apiKey: 'exa_sk_test12345', baseUrl: `http://127.0.0.1:${await freePort()}/v1`, maxRetries: 1, sleep: async ms => { sleeps.push(ms); } });
   await assert.rejects(ow.ask('q'), APIConnectionError); assert.equal(sleeps.length, 1);
 });
 test('a missing key fails before any request', async () => {
@@ -84,7 +87,7 @@ test('empty messages are rejected locally', async () => {
 });
 test('the open-weight catalogue works offline', () => {
   reset(); const ow = mk();
-  assert.deepEqual(ow.models.open().map(m => m.slug), ['chelone', 'logistes', 'glaux', 'aletheia']);
+  assert.deepEqual(ow.models.open().map(m => m.slug), ['chelone', 'logistes', 'glaux', 'aletheia', 'anan-1', 'sophia']);
   assert.equal(ow.models.get('Chelone 1.0').hf_url, 'https://huggingface.co/Openwist/Chelone-1.0');
   assert.equal(ow.models.get('ALETHEIA').ollamaRun(), 'ollama run hf.co/Openwist/Aletheia-1.0-GGUF:Q8_0');
   assert.throws(() => ow.models.get('nope'), RangeError);

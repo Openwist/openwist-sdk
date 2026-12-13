@@ -1,3 +1,5 @@
+"""The 0.1.0 test suite, kept to protect what 0.1.0 users rely on. Changed on purpose in 0.2.0: the catalogue has two more
+models, and an API error exits 1 instead of 2 (2 now means wrong usage)."""
 import io, json, os, sys, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -128,7 +130,7 @@ class T(unittest.TestCase):
     def test_catalogue_offline(self):
         ow = Openwist(base_url=self.url)
         names = [m.slug for m in ow.models.open()]
-        self.assertEqual(names, ["chelone", "logistes", "glaux", "aletheia"])
+        self.assertEqual(names, ["chelone", "logistes", "glaux", "aletheia", "anan-1", "sophia"])   # 0.2 adds two models
         m = ow.models.get("Chelone 1.0")
         self.assertEqual(m.hf_url, "https://huggingface.co/Openwist/Chelone-1.0")
         self.assertEqual(ow.models.get("ALETHEIA").ollama_run(), "ollama run hf.co/Openwist/Aletheia-1.0-GGUF:Q8_0")
@@ -156,7 +158,7 @@ class T(unittest.TestCase):
             o = io.StringIO(); STATE["script"] = [("json", 200, {}, {"data": [{"id": "a"}]})]
             self.assertEqual(cli.main(["doctor"], o, e), 0); self.assertIn("ok", o.getvalue())
             o, e = io.StringIO(), io.StringIO(); STATE["script"] = [err(401, "bad key")]
-            self.assertEqual(cli.main(["ask", "--no-stream", "x"], o, e), 2); self.assertIn("bad key", e.getvalue())
+            self.assertEqual(cli.main(["ask", "--no-stream", "x"], o, e), 1); self.assertIn("bad key", e.getvalue())   # 0.2: API errors exit 1; 2 means wrong usage
         finally:
             os.environ.pop("OPENWIST_API_KEY"); os.environ.pop("OPENWIST_BASE_URL")
 

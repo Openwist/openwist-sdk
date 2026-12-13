@@ -1,134 +1,194 @@
-"""The HTTP layer: urllib only, so the SDK has no required dependencies. Retries 429 and 503 and connection failures with backoff."""
+"""HTTP transport on the standard library: retries, streaming, safe redirects."""
 from __future__ import annotations
 
 import json
+import os
 import random
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from typing import Any, Callable, Dict, Iterator, Optional
+import ssl
+from typing import Any, Callable, Iterator, Optional
 
-from . import errors
+from . import _errors as E
+from ._obj import Obj
 
-RETRY_STATUS = (429, 503)
-MAX_WAIT = 60.0
+DEFAULT_BASE_URL = "https://api.openwist.com/v1"
+RETRY_STATUSES = (429, 503)
+MAX_RETRY_WAIT = 60.0
+MAX_BODY = 64 * 1024 * 1024   # refuse to read more than this from any response
 
 
-class _Obj:
-    """A JSON object whose keys read as attributes: ``r.choices[0].message.content``."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow redirects: urllib would forward the Authorization header to the new host."""
+    def redirect_request(self, *a, **k):
+        return None
 
-    def __init__(self, data: Dict[str, Any]) -> None:
-        object.__setattr__(self, "_d", data)
 
-    def __getattr__(self, k: str) -> Any:
+def _is_local(host: str) -> bool:
+    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost")
+
+
+def check_base_url(url: str, allow_insecure: bool) -> str:
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise ValueError("base_url must be an http(s) URL")
+    if p.scheme == "http" and not (allow_insecure or _is_local(p.hostname)):
+        raise ValueError("base_url must use https (your API key would travel in clear text); "
+                         "pass allow_insecure=True only for a trusted private network")
+    if p.username or p.password:
+        raise ValueError("base_url must not contain credentials")
+    return url.rstrip("/")
+
+
+def retry_delay(attempt: int, retry_after: Optional[float], rand: Callable[[], float]) -> float:
+    if retry_after is not None:
+        return min(max(retry_after, 0.0), MAX_RETRY_WAIT) + rand()
+    return min(0.5 * (2 ** attempt), 8.0) + rand() * 0.5
+
+
+def _parse_retry_after(v: Optional[str]) -> Optional[float]:
+    try:
+        return float(v) if v is not None else None
+    except ValueError:
+        return None
+
+
+class Response:
+    """An open HTTP response (status, headers, body readers)."""
+    def __init__(self, raw, status: int, headers):
+        self.raw, self.status, self.headers = raw, status, headers
+
+    def read(self) -> bytes:
+        data = self.raw.read(MAX_BODY + 1)
+        if len(data) > MAX_BODY:
+            raise E.OpenwistError("The response is larger than the SDK accepts.")
+        return data
+
+    def json(self) -> Obj:
         try:
-            return _wrap(self._d[k])
-        except KeyError:
-            raise AttributeError(k) from None
+            return Obj(json.loads(self.read().decode("utf-8")))
+        except ValueError:
+            raise E.OpenwistError("The API returned a response that is not JSON.", status=self.status)
 
-    def __getitem__(self, k: str) -> Any:
-        return _wrap(self._d[k])
+    def lines(self) -> Iterator[str]:
+        for line in self.raw:
+            yield line.decode("utf-8", "replace").rstrip("\r\n")
 
-    def get(self, k: str, default: Any = None) -> Any:
-        return _wrap(self._d[k]) if k in self._d else default
-
-    def __contains__(self, k: object) -> bool:
-        return k in self._d
-
-    def to_dict(self) -> Dict[str, Any]:
-        return self._d
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}({self._d!r})"
-
-
-def _wrap(v: Any) -> Any:
-    if isinstance(v, dict):
-        return _Obj(v)
-    if isinstance(v, list):
-        return [_wrap(x) for x in v]
-    return v
+    def close(self) -> None:
+        try:
+            self.raw.close()
+        except Exception:
+            pass
 
 
 class Transport:
-    def __init__(self, api_key: Optional[str], base_url: str, timeout: float, max_retries: int,
-                 sleep: Callable[[float], None] = time.sleep, user_agent: str = "") -> None:
-        self._key, self.base_url, self.timeout, self.max_retries, self._sleep, self._ua = api_key, base_url.rstrip("/"), timeout, max_retries, sleep, user_agent
+    def __init__(self, *, api_key: Optional[str], base_url: str, timeout: float, max_retries: int,
+                 headers: Optional[dict] = None, sleep: Callable[[float], None] = time.sleep,
+                 rand: Callable[[], float] = random.random, user_agent: str = "openwist-python"):
+        self.api_key, self.base_url, self.timeout = api_key, base_url, timeout
+        self.max_retries, self.extra_headers = max_retries, dict(headers or {})
+        self._sleep, self._rand, self.user_agent = sleep, rand, user_agent
+        self._opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        self.last_rate_limit: dict = {}
 
-    def _request(self, method: str, path: str, body: Any, stream: bool) -> urllib.request.Request:
-        if not self._key:
-            raise errors.AuthenticationError("No API key. Pass api_key=... or set OPENWIST_API_KEY. Create a key at https://platform.openwist.com/console/keys.")
-        h = {"Authorization": "Bearer " + self._key, "Accept": "text/event-stream" if stream else "application/json", "User-Agent": self._ua}
-        data = None
-        if body is not None:
-            h["Content-Type"] = "application/json"
-            data = json.dumps(body).encode("utf-8")
-        return urllib.request.Request(self.base_url + path, data=data, headers=h, method=method)
+    def _key(self) -> str:
+        if not self.api_key:
+            raise E.MissingApiKeyError("No API key. Set OPENWIST_API_KEY or pass api_key=...", code="missing_api_key")
+        return self.api_key
 
-    def _wait(self, attempt: int, retry_after: Optional[float]) -> float:
-        base = retry_after if retry_after is not None else min(MAX_WAIT, 0.5 * (2 ** attempt))
-        return min(MAX_WAIT, base + random.random() * 0.25)
-
-    def _open(self, method: str, path: str, body: Any, stream: bool):
-        """Opens the connection, retrying where it is safe, and returns the response object."""
+    def request(self, method: str, path: str, *, json_body: Any = None, data: Optional[bytes] = None,
+                content_type: Optional[str] = None, accept: str = "application/json", auth: bool = True,
+                timeout: Optional[float] = None, retries: Optional[int] = None, params: Optional[dict] = None) -> Response:
+        url = self.base_url + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        headers = {"Accept": accept, "User-Agent": self.user_agent, **self.extra_headers}
+        if auth:
+            headers["Authorization"] = "Bearer " + self._key()
+        body = data
+        if json_body is not None:
+            body, content_type = json.dumps(json_body).encode("utf-8"), "application/json"
+        if content_type:
+            headers["Content-Type"] = content_type
+        limit = self.max_retries if retries is None else retries
         attempt = 0
         while True:
-            req = self._request(method, path, body, stream)
+            req = urllib.request.Request(url, data=body, method=method, headers=headers)
             try:
-                return urllib.request.urlopen(req, timeout=self.timeout)
+                raw = self._opener.open(req, timeout=timeout or self.timeout)
+                resp = Response(raw, raw.status, raw.headers)
+                self._note_limits(resp.headers)
+                return resp
             except urllib.error.HTTPError as e:
-                try:
-                    raw = e.read()
-                    parsed = json.loads(raw.decode("utf-8")) if raw else None
-                except Exception:
-                    parsed = None
-                err = errors.from_response(e.code, parsed, {k.lower(): v for k, v in e.headers.items()})
-                if e.code in RETRY_STATUS and attempt < self.max_retries:
-                    self._sleep(self._wait(attempt, getattr(err, "retry_after", None)))
+                retry_after = _parse_retry_after(e.headers.get("Retry-After"))
+                err = self._http_error(e, method, url, retry_after)
+                e.close()
+                if e.code in RETRY_STATUSES and attempt < limit:
+                    self._sleep(retry_delay(attempt, retry_after, self._rand))
                     attempt += 1
                     continue
                 raise err from None
-            except (socket.timeout, TimeoutError) as e:
-                if attempt < self.max_retries:
-                    self._sleep(self._wait(attempt, None)); attempt += 1; continue
-                raise errors.APITimeoutError("The request timed out.") from e
+            except (socket.timeout, TimeoutError):
+                raise E.APITimeoutError("The request timed out.", method=method, url=url) from None
             except urllib.error.URLError as e:
-                if isinstance(getattr(e, "reason", None), (socket.timeout, TimeoutError)):
-                    if attempt < self.max_retries:
-                        self._sleep(self._wait(attempt, None)); attempt += 1; continue
-                    raise errors.APITimeoutError("The request timed out.") from e
-                if attempt < self.max_retries:
-                    self._sleep(self._wait(attempt, None)); attempt += 1; continue
-                raise errors.APIConnectionError("Could not reach the Openwist API: " + str(getattr(e, "reason", e))) from e
-
-    def json(self, method: str, path: str, body: Any = None) -> Any:
-        with self._open(method, path, body, False) as r:
-            raw = r.read()
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except ValueError as e:
-            raise errors.APIStatusError("The API returned something that is not JSON.", status=200) from e
-
-    def stream(self, path: str, body: Any) -> Iterator[Dict[str, Any]]:
-        """Yields each decoded ``data:`` chunk of a server-sent-events response until ``[DONE]``."""
-        r = self._open("POST", path, body, True)
-        try:
-            for line in r:
-                line = line.decode("utf-8", "replace").strip()
-                if not line or line.startswith(":") or not line.startswith("data:"):
+                reason = e.reason
+                if isinstance(reason, (socket.timeout, TimeoutError)):
+                    raise E.APITimeoutError("The request timed out.", method=method, url=url) from None
+                # Only failures that happen before anything is sent are safe to retry.
+                if isinstance(reason, (socket.gaierror, ConnectionRefusedError)) and attempt < limit:
+                    self._sleep(retry_delay(attempt, None, self._rand))
+                    attempt += 1
                     continue
-                payload = line[5:].strip()
-                if payload == "[DONE]":
+                raise E.APIConnectionError(f"Could not reach the API: {reason}", method=method, url=url) from None
+
+    def _note_limits(self, headers) -> None:
+        lim = {k.lower(): v for k, v in headers.items() if k.lower().startswith("x-ratelimit-")}
+        if lim:
+            self.last_rate_limit = lim
+
+    @staticmethod
+    def _http_error(e: urllib.error.HTTPError, method: str, url: str, retry_after) -> E.OpenwistError:
+        message, code, typ = f"HTTP {e.code}", None, None
+        try:
+            payload = json.loads(e.read(65536).decode("utf-8", "replace"))
+            info = payload.get("error", payload) if isinstance(payload, dict) else {}
+            if isinstance(info, dict):
+                message, code, typ = info.get("message") or message, info.get("code"), info.get("type")
+            elif isinstance(info, str):
+                message = info
+        except (ValueError, OSError):
+            pass
+        if 300 <= e.code < 400:
+            message = "The API tried to redirect the request; the SDK does not follow redirects."
+        return E.error_for(e.code, message, code, typ, retry_after, method, url)
+
+    # ---- helpers ------------------------------------------------------
+    def json(self, method: str, path: str, **kw) -> Obj:
+        resp = self.request(method, path, **kw)
+        try:
+            return resp.json()
+        finally:
+            resp.close()
+
+    def sse(self, path: str, body: dict, **kw) -> Iterator[Obj]:
+        """POST and yield each `data:` event of a server-sent stream as an Obj."""
+        resp = self.request("POST", path, json_body=body, accept="text/event-stream", **kw)
+        try:
+            for line in resp.lines():
+                if not line.startswith("data:"):
+                    continue
+                chunk = line[5:].strip()
+                if chunk == "[DONE]":
                     return
                 try:
-                    chunk = json.loads(payload)
+                    event = json.loads(chunk)
                 except ValueError:
                     continue
-                if isinstance(chunk, dict) and isinstance(chunk.get("error"), dict):
-                    raise errors.from_response(500, chunk, None)
-                yield chunk
-        except (socket.timeout, TimeoutError) as e:
-            raise errors.APITimeoutError("The stream timed out.") from e
+                if isinstance(event, dict) and "error" in event and "choices" not in event:
+                    info = event["error"] if isinstance(event["error"], dict) else {"message": str(event["error"])}
+                    raise E.OpenwistError(info.get("message", "The stream ended with an error."),
+                                          code=info.get("code"), type=info.get("type"))
+                yield Obj(event)
         finally:
-            r.close()
+            resp.close()

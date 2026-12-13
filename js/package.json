@@ -1,17 +1,27 @@
 {
   "name": "@openwist/sdk",
-  "version": "0.1.0",
-  "description": "One client for the Exa API, Openwist's open-weight models and datasets.",
-  "type": "module",
-  "main": "./src/index.js",
-  "types": "./src/index.d.ts",
-  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
-  "files": ["src", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
-  "license": "Apache-2.0",
-  "sideEffects": false,
-  "repository": { "type": "git", "url": "git+https://github.com/Openwist/openwist-sdk.git" },
+  "version": "0.2.0",
+  "description": "The Openwist SDK for JavaScript: the Exa API (chat, images, voice, web search), open-weight models and datasets, with a CLI and automation. No dependencies.",
+  "keywords": ["openwist", "exa", "llm", "sdk", "cli", "speech", "image-generation", "web-search", "automation"],
   "homepage": "https://platform.openwist.com/tools/sdk",
-  "keywords": ["openwist", "exa", "llm", "sdk", "open-weight"],
-  "scripts": { "test": "node --test test/sdk.test.js" }
+  "bugs": { "url": "https://github.com/Openwist/openwist-sdk/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/Openwist/openwist-sdk.git", "directory": "js" },
+  "license": "Apache-2.0",
+  "author": "Openwist Limited <support@openwist.com>",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./src/index.js" },
+    "./node": { "types": "./node.d.ts", "default": "./src/node.js" },
+    "./package.json": "./package.json"
+  },
+  "bin": { "openwist": "bin/openwist.js" },
+  "files": ["src", "bin", "index.d.ts", "node.d.ts", "README.md", "LICENSE", "CHANGELOG.md", "docs/PACKAGE-MANAGERS.md"],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "test": "node --test test/core.test.js test/features.test.js test/workflow.test.js test/cli.test.js test/legacy.test.js"
+  }
 }

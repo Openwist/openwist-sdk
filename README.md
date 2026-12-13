@@ -23,18 +23,28 @@ const ow = new Openwist();
 console.log(await ow.ask("Explain why the sum of two odd numbers is even."));
 ```
 
-What is in it: chat completions with streaming, automatic retries that honour `Retry-After`, typed errors (`RateLimitError`, `InsufficientCreditError` and others), the open-weight model catalogue (Chelone, Logistes, Glaux, Aletheia) with Hugging Face, GGUF and Ollama details, the Theo dataset catalogue, and in Python the Modelfile Lint, owistscribe and Nia tools, plus a command line (`openwist ask | models | datasets | doctor`).
+What is in it: chat completions with streaming; images, speech, transcription and web search; conversations that remember; automatic retries that honour `Retry-After`; typed errors (`RateLimitError`, `InsufficientCreditError` and others); the open-weight model catalogue (Chelone, Logistes, Glaux, Aletheia, Anan-1, Sophia) with Hugging Face, GGUF and Ollama details; the Theo dataset catalogue; in Python the Modelfile Lint, owistscribe and Nia tools; and a command line (`openwist chat | ask | image | speak | transcribe | search | do | batch | run | watch | models | datasets | doctor`) with batch runs, ready-made recipes and JSON workflows for repetitive jobs.
 
 Full documentation: [SDK guide](https://platform.openwist.com/tools/sdk) and [API reference](https://platform.openwist.com/docs/api).
+
+## Repository layout
+
+| Folder | What |
+| --- | --- |
+| [`python/`](python) | The `openwist` package for PyPI |
+| [`js/`](js) | The `@openwist/sdk` package for npm |
+| [`gateway/`](gateway) | The `/v1` media and search endpoints (`v1_media.py`), their tests and the API spec; deployed with the Exa backend |
+| [`scripts/`](scripts) | Release checks and the push helper |
 
 ## Development
 
 ```bash
-python -m unittest discover -s python/tests     # Python tests
-cd js && npm test                                # JavaScript tests
+cd python && python -m pip install -r requirements-test.txt && python -m pytest    # Python tests
+cd gateway && python -m pytest                                                       # gateway tests
+cd js && npm test                                                                    # JavaScript tests
 ```
 
-Pull requests are welcome. Please include tests. Do not commit API keys.
+Pull requests are welcome. Please include tests. Do not commit API keys. Releases are published by GitHub Actions without any token; see [RELEASING.md](RELEASING.md).
 
 ## Security
 
