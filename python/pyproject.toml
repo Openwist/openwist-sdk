@@ -26,10 +26,10 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-hub = ["huggingface_hub>=0.24"]
+hub = ["huggingface_hub>=2.7.0"]
 data = ["datasets>=2.20"]
 tools = ["owist-modelfile-lint", "owistscribe", "nia-safety"]
-all = ["huggingface_hub>=0.24", "datasets>=2.20", "owist-modelfile-lint", "owistscribe", "nia-safety"]
+all = ["huggingface_hub>=2.7.0", "datasets>=2.20", "owist-modelfile-lint", "owistscribe", "nia-safety"]
 
 [project.scripts]
 openwist = "openwist.cli:run"
