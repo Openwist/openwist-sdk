@@ -27,9 +27,9 @@ dependencies = []
 
 [project.optional-dependencies]
 hub = ["huggingface_hub>=0.24"]
-data = ["datasets>=2.20"]
+data = ["datasets>=5.2.0"]
 tools = ["owist-modelfile-lint", "owistscribe", "nia-safety"]
-all = ["huggingface_hub>=0.24", "datasets>=2.20", "owist-modelfile-lint", "owistscribe", "nia-safety"]
+all = ["huggingface_hub>=0.24", "datasets>=5.2.0", "owist-modelfile-lint", "owistscribe", "nia-safety"]
 
 [project.scripts]
 openwist = "openwist.cli:run"
