@@ -15,7 +15,8 @@ concurrency:
 jobs:
   python:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # Pinned: setup-python has no Python 3.9 build for the newest Ubuntu image.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +47,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the test server's dependencies
+        run: python -m pip install -r python/requirements-test.txt
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -76,6 +82,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the test server's dependencies
+        run: python -m pip install -r python/requirements-test.txt
       - uses: oven-sh/setup-bun@v2
       - name: Tests
         working-directory: js

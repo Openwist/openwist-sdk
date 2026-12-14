@@ -29,6 +29,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: ./scripts/verify-release.sh js "$TAG"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the test server's dependencies
+        run: python -m pip install -r python/requirements-test.txt
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
